@@ -1,0 +1,1045 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Home Simulator — Irsa Doci</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0d0f14;
+    --bg2: #141720;
+    --bg3: #1c2030;
+    --border: rgba(255,255,255,0.07);
+    --border2: rgba(255,255,255,0.14);
+    --text: #e8eaf0;
+    --muted: #6b7390;
+    --accent: #4f8ef7;
+    --green: #3ecf8e;
+    --amber: #f5a623;
+    --red: #f05252;
+    --room-stroke: rgba(255,255,255,0.08);
+    --room-fill: rgba(255,255,255,0.03);
+    --mono: 'Space Mono', monospace;
+    --sans: 'DM Sans', sans-serif;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── HEADER ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 28px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg2);
+  }
+  .logo { font-family: var(--mono); font-size: 13px; color: var(--accent); letter-spacing: .04em; }
+  .logo span { color: var(--muted); }
+  .header-right { display: flex; align-items: center; gap: 12px; }
+  .wifi-badge {
+    font-family: var(--mono); font-size: 11px; color: var(--green);
+    background: rgba(62,207,142,0.1); border: 1px solid rgba(62,207,142,0.25);
+    padding: 4px 10px; border-radius: 20px; cursor: pointer; transition: all .2s;
+  }
+  .wifi-badge:hover { background: rgba(62,207,142,0.2); }
+  .wifi-badge.offline { color: var(--red); background: rgba(240,82,82,0.1); border-color: rgba(240,82,82,0.25); }
+  .alarm-banner {
+    display: none; position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+    background: var(--red); color: #fff; text-align: center;
+    padding: 10px; font-family: var(--mono); font-size: 13px; font-weight: 700;
+    animation: flash 1s infinite;
+  }
+  .alarm-banner.active { display: block; }
+  @keyframes flash { 0%,100%{opacity:1} 50%{opacity:.6} }
+
+  /* ── MAIN LAYOUT ── */
+  .main {
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    height: calc(100vh - 53px);
+  }
+
+  /* ── FLOOR PLAN ── */
+  .floor-section {
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow: hidden;
+  }
+  .floor-label { font-family: var(--mono); font-size: 11px; color: var(--muted); letter-spacing: .08em; }
+
+  .floor-plan {
+    flex: 1;
+    position: relative;
+    perspective: 900px;
+  }
+
+  .house-iso {
+    width: 100%; height: 100%;
+    transform: rotateX(20deg) rotateZ(-2deg);
+    transform-style: preserve-3d;
+    transform-origin: center center;
+  }
+
+  .rooms-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    width: 100%; height: 100%;
+    gap: 3px;
+    border: 1px solid var(--border2);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--border);
+  }
+
+  .room {
+    background: var(--room-fill);
+    border: 1px solid var(--room-stroke);
+    padding: 12px;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: background .3s;
+    overflow: hidden;
+    min-height: 140px;
+  }
+  .room.lit { background: rgba(245, 166, 35, 0.06); }
+  .room.alarm { background: rgba(240, 82, 82, 0.12); animation: roomflash 1s infinite; }
+  @keyframes roomflash { 0%,100%{background:rgba(240,82,82,0.12)} 50%{background:rgba(240,82,82,0.22)} }
+
+  .room-name {
+    font-family: var(--mono); font-size: 10px; color: var(--muted);
+    letter-spacing: .06em; text-transform: uppercase;
+  }
+  .room-devices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+
+  /* Device icons inside rooms */
+  .d-icon {
+    width: 34px; height: 34px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; cursor: pointer; transition: all .2s;
+    border: 1px solid var(--border2);
+    background: var(--bg3);
+    position: relative;
+  }
+  .d-icon:hover { border-color: var(--accent); transform: scale(1.1); }
+  .d-icon.active-light { background: rgba(245,166,35,0.2); border-color: rgba(245,166,35,0.5); box-shadow: 0 0 12px rgba(245,166,35,0.3); }
+  .d-icon.active-lock { background: rgba(240,82,82,0.15); border-color: rgba(240,82,82,0.4); }
+  .d-icon.unlocked { background: rgba(62,207,142,0.15); border-color: rgba(62,207,142,0.4); }
+  .d-icon.alarm-icon { background: rgba(240,82,82,0.2); border-color: var(--red); animation: flash 1s infinite; }
+  .d-icon.warn { background: rgba(245,166,35,0.15); border-color: rgba(245,166,35,0.4); }
+
+  .d-tooltip {
+    position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
+    background: var(--bg2); border: 1px solid var(--border2);
+    color: var(--text); font-size: 10px; font-family: var(--mono);
+    padding: 4px 8px; border-radius: 4px; white-space: nowrap;
+    pointer-events: none; opacity: 0; transition: opacity .15s; z-index: 10;
+    margin-bottom: 4px;
+  }
+  .d-icon:hover .d-tooltip { opacity: 1; }
+
+  /* Brightness glow overlay */
+  .light-glow {
+    position: absolute; inset: 0; border-radius: 8px;
+    background: radial-gradient(circle, rgba(245,166,35,0.15), transparent 70%);
+    pointer-events: none; opacity: 0; transition: opacity .4s;
+  }
+  .d-icon.active-light .light-glow { opacity: 1; }
+
+  /* Room ambience light */
+  .room-light-overlay {
+    position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at 50% 30%, rgba(245,166,35,0.07), transparent 70%);
+    opacity: 0; transition: opacity .5s;
+  }
+  .room.lit .room-light-overlay { opacity: 1; }
+
+  /* Sensor readout mini label */
+  .sensor-val {
+    font-family: var(--mono); font-size: 9px; color: var(--accent);
+    position: absolute; bottom: 2px; right: 2px; background: var(--bg);
+    padding: 1px 3px; border-radius: 3px; line-height: 1.4;
+  }
+
+  /* ── HALLWAY — spans full bottom-center ── */
+  .room.hallway { grid-column: 2; grid-row: 2; background: rgba(79,142,247,0.03); }
+
+  /* ── SIDE PANEL ── */
+  .side-panel {
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    background: var(--bg2);
+    overflow: hidden;
+  }
+
+  .panel-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+  }
+  .tab {
+    flex: 1; padding: 10px; text-align: center;
+    font-size: 12px; font-family: var(--mono); color: var(--muted);
+    cursor: pointer; border-bottom: 2px solid transparent;
+    transition: all .15s;
+  }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  .tab-content { display: none; flex: 1; overflow-y: auto; }
+  .tab-content.active { display: flex; flex-direction: column; }
+
+  /* Device cards in panel */
+  .dev-card {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 12px;
+    cursor: pointer; transition: background .15s;
+  }
+  .dev-card:hover { background: rgba(255,255,255,0.02); }
+  .dev-card-icon {
+    width: 36px; height: 36px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 17px; flex-shrink: 0;
+    background: var(--bg3); border: 1px solid var(--border2);
+    transition: all .2s;
+  }
+  .dev-card-body { flex: 1; min-width: 0; }
+  .dev-card-name { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dev-card-loc { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .dev-card-right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .status-pill {
+    font-size: 10px; font-family: var(--mono); padding: 2px 7px;
+    border-radius: 10px; font-weight: 700;
+    background: rgba(62,207,142,0.12); color: var(--green); border: 1px solid rgba(62,207,142,0.25);
+  }
+  .status-pill.off { background: rgba(107,115,144,0.15); color: var(--muted); border-color: transparent; }
+  .status-pill.locked { background: rgba(240,82,82,0.12); color: var(--red); border-color: rgba(240,82,82,0.25); }
+  .status-pill.alarm { background: var(--red); color: #fff; animation: flash 1s infinite; }
+  .batt-bar { width: 36px; height: 5px; border-radius: 3px; background: var(--bg3); overflow: hidden; }
+  .batt-fill { height: 100%; border-radius: 3px; transition: width .4s; }
+
+  /* Controls drawer */
+  .control-drawer {
+    border-top: 1px solid var(--border); padding: 14px 16px;
+    background: var(--bg3); display: none;
+  }
+  .control-drawer.open { display: block; }
+  .control-title { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-bottom: 10px; letter-spacing: .06em; }
+  .ctrl-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .ctrl-btn {
+    font-family: var(--mono); font-size: 11px; padding: 5px 12px;
+    border: 1px solid var(--border2); border-radius: 6px;
+    background: var(--bg2); color: var(--text); cursor: pointer;
+    transition: all .15s;
+  }
+  .ctrl-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .ctrl-btn.danger:hover { border-color: var(--red); color: var(--red); }
+  .ctrl-range { width: 100%; accent-color: var(--accent); margin: 6px 0; }
+  .ctrl-label { font-size: 11px; color: var(--muted); font-family: var(--mono); margin-bottom: 4px; }
+
+  /* ── LOG ── */
+  .log-feed {
+    flex: 1; overflow-y: auto; padding: 8px 0;
+    font-family: var(--mono); font-size: 11px;
+  }
+  .log-entry {
+    padding: 6px 16px; border-bottom: 1px solid var(--border);
+    display: flex; gap: 10px; align-items: flex-start; line-height: 1.5;
+  }
+  .log-time { color: var(--muted); flex-shrink: 0; }
+  .log-msg { color: var(--text); }
+  .log-msg.ok { color: var(--green); }
+  .log-msg.warn { color: var(--amber); }
+  .log-msg.err { color: var(--red); }
+
+  /* ── WIFI MODAL ── */
+  .modal-overlay {
+    display: none; position: fixed; inset: 0; z-index: 200;
+    background: rgba(0,0,0,0.7); align-items: center; justify-content: center;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: var(--bg2); border: 1px solid var(--border2);
+    border-radius: 12px; padding: 24px; width: 320px;
+  }
+  .modal-title { font-family: var(--mono); font-size: 13px; color: var(--accent); margin-bottom: 16px; }
+  .modal input {
+    width: 100%; background: var(--bg3); border: 1px solid var(--border2);
+    color: var(--text); font-family: var(--mono); font-size: 12px;
+    padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; outline: none;
+  }
+  .modal input:focus { border-color: var(--accent); }
+  .modal-btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+  .modal-btns button {
+    font-family: var(--mono); font-size: 12px; padding: 7px 16px;
+    border-radius: 6px; cursor: pointer; border: 1px solid var(--border2);
+    background: var(--bg3); color: var(--text); transition: all .15s;
+  }
+  .modal-btns .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .modal-btns button:hover { opacity: .85; }
+
+  /* Smoke slider section */
+  .sim-section { padding: 16px; border-bottom: 1px solid var(--border); }
+  .sim-section h3 { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-bottom: 12px; letter-spacing: .06em; }
+  .sim-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .sim-row label { font-size: 11px; color: var(--muted); font-family: var(--mono); min-width: 70px; }
+  .sim-row input[type=range] { flex: 1; accent-color: var(--accent); }
+  .sim-row .val { font-family: var(--mono); font-size: 11px; color: var(--text); min-width: 40px; text-align: right; }
+  .sim-row .val.danger { color: var(--red); }
+  .sim-row .val.ok { color: var(--green); }
+
+  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 16px; }
+  .stat-cell {
+    background: var(--bg3); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 12px;
+  }
+  .stat-cell .s-label { font-family: var(--mono); font-size: 10px; color: var(--muted); margin-bottom: 4px; }
+  .stat-cell .s-val { font-family: var(--mono); font-size: 18px; font-weight: 700; }
+  .stat-cell .s-val.green { color: var(--green); }
+  .stat-cell .s-val.amber { color: var(--amber); }
+  .stat-cell .s-val.red { color: var(--red); }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div class="alarm-banner" id="alarmBanner">⚠ SMOKE ALERT — Kitchen — Emergency sequence activated</div>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">smart<span>.</span>home <span>// Irsa Doci</span></div>
+  <div class="header-right">
+    <span style="font-family:var(--mono);font-size:11px;color:var(--muted)" id="clockEl"></span>
+    <div class="wifi-badge" id="wifiBadge" onclick="openWifi()">⬤ SmartHome_Network</div>
+  </div>
+</header>
+
+<!-- WIFI MODAL -->
+<div class="modal-overlay" id="wifiModal">
+  <div class="modal">
+    <div class="modal-title">// update_wifi_credentials()</div>
+    <input type="text" id="ssidInput" placeholder="New SSID" value="SmartHome_Network">
+    <input type="password" id="passInput" placeholder="New Password" value="SecurePass123">
+    <div class="modal-btns">
+      <button onclick="closeWifi()">Cancel</button>
+      <button class="primary" onclick="applyWifi()">Update All Devices</button>
+    </div>
+  </div>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+
+  <!-- FLOOR PLAN -->
+  <div class="floor-section">
+    <div class="floor-label">// floor plan — click any device to control it</div>
+
+    <div class="floor-plan">
+      <div class="house-iso">
+        <div class="rooms-grid">
+
+          <!-- Living Room -->
+          <div class="room" id="room-living" style="grid-column:1;grid-row:1;">
+            <div class="room-light-overlay"></div>
+            <div class="room-name">Living Room</div>
+            <div class="room-devices">
+              <div class="d-icon" id="fi-THERM-01" onclick="selectDevice('THERM-01')">
+                🌡️
+                <div class="d-tooltip">Thermometer</div>
+                <span class="sensor-val" id="sv-THERM-01">22.5°C</span>
+              </div>
+              <div class="d-icon" id="fi-BLIND-01" onclick="selectDevice('BLIND-01')">
+                🪟
+                <div class="d-tooltip">Smart Blinds</div>
+                <span class="sensor-val" id="sv-BLIND-01">0%</span>
+              </div>
+              <div class="d-icon" id="fi-LIGHT-03" onclick="selectDevice('LIGHT-03')">
+                💡
+                <div class="light-glow"></div>
+                <div class="d-tooltip">Living Room Light</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Kitchen -->
+          <div class="room" id="room-kitchen" style="grid-column:2;grid-row:1;">
+            <div class="room-light-overlay"></div>
+            <div class="room-name">Kitchen</div>
+            <div class="room-devices">
+              <div class="d-icon" id="fi-SMOKE-01" onclick="selectDevice('SMOKE-01')">
+                🔥
+                <div class="d-tooltip">Smoke Detector</div>
+              </div>
+              <div class="d-icon" id="fi-LIGHT-02" onclick="selectDevice('LIGHT-02')">
+                💡
+                <div class="light-glow"></div>
+                <div class="d-tooltip">Kitchen Light</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bedroom -->
+          <div class="room" id="room-bedroom" style="grid-column:3;grid-row:1;">
+            <div class="room-light-overlay"></div>
+            <div class="room-name">Bedroom</div>
+            <div class="room-devices">
+              <div class="d-icon" id="fi-LIGHT-01" onclick="selectDevice('LIGHT-01')">
+                💡
+                <div class="light-glow"></div>
+                <div class="d-tooltip">Bedroom Light</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bathroom -->
+          <div class="room" id="room-bathroom" style="grid-column:1;grid-row:2;">
+            <div class="room-name">Bathroom</div>
+            <div class="room-devices">
+              <div class="d-icon warn" id="fi-HUMID-01" onclick="selectDevice('HUMID-01')">
+                💧
+                <div class="d-tooltip">Humidity Sensor</div>
+                <span class="sensor-val" id="sv-HUMID-01">45%</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Hallway / Front Door -->
+          <div class="room hallway" id="room-hallway" style="grid-column:2;grid-row:2;">
+            <div class="room-name">Hallway / Entry</div>
+            <div class="room-devices">
+              <div class="d-icon active-lock" id="fi-LOCK-01" onclick="selectDevice('LOCK-01')">
+                🔒
+                <div class="d-tooltip">Front Door Lock</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Garage / Utility -->
+          <div class="room" id="room-garage" style="grid-column:3;grid-row:2;">
+            <div class="room-name">Garage</div>
+            <div class="room-devices">
+              <div class="d-icon" id="fi-BLIND-02" onclick="selectDevice('BLIND-02')">
+                🚪
+                <div class="d-tooltip">Garage Door</div>
+                <span class="sensor-val" id="sv-BLIND-02">0%</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- Stat bar -->
+    <div class="stat-grid">
+      <div class="stat-cell">
+        <div class="s-label">DEVICES ONLINE</div>
+        <div class="s-val green" id="statOnline">8</div>
+      </div>
+      <div class="stat-cell">
+        <div class="s-label">LIGHTS ON</div>
+        <div class="s-val amber" id="statLights">0</div>
+      </div>
+      <div class="stat-cell">
+        <div class="s-label">AVG TEMP</div>
+        <div class="s-val" id="statTemp">22.5°C</div>
+      </div>
+      <div class="stat-cell">
+        <div class="s-label">ALERTS</div>
+        <div class="s-val green" id="statAlerts">0</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SIDE PANEL -->
+  <div class="side-panel">
+    <div class="panel-tabs">
+      <div class="tab active" onclick="switchTab('devices')">Devices</div>
+      <div class="tab" onclick="switchTab('simulate')">Simulate</div>
+      <div class="tab" onclick="switchTab('log')">Log</div>
+    </div>
+
+    <!-- DEVICES TAB -->
+    <div class="tab-content active" id="tab-devices">
+      <div id="deviceList"></div>
+      <div class="control-drawer" id="controlDrawer">
+        <div class="control-title" id="drawerTitle">// select a device</div>
+        <div id="drawerControls"></div>
+      </div>
+    </div>
+
+    <!-- SIMULATE TAB -->
+    <div class="tab-content" id="tab-simulate">
+      <div class="sim-section">
+        <h3>// smoke_detector.inject_reading()</h3>
+        <div class="sim-row">
+          <label>Smoke (ppm)</label>
+          <input type="range" min="0" max="80" value="8" id="smokeSlider" oninput="updateSmoke()">
+          <span class="val ok" id="smokeVal">8</span>
+        </div>
+        <div class="sim-row">
+          <label>CO (ppm)</label>
+          <input type="range" min="0" max="150" value="5" id="coSlider" oninput="updateSmoke()">
+          <span class="val ok" id="coVal">5</span>
+        </div>
+      </div>
+
+      <div class="sim-section">
+        <h3>// thermometer.inject_reading()</h3>
+        <div class="sim-row">
+          <label>Temp (°C)</label>
+          <input type="range" min="-10" max="45" value="22" step="0.5" id="tempSlider" oninput="updateTemp()">
+          <span class="val" id="tempVal">22.0°C</span>
+        </div>
+      </div>
+
+      <div class="sim-section">
+        <h3>// humidity_sensor.inject_reading()</h3>
+        <div class="sim-row">
+          <label>Humidity (%)</label>
+          <input type="range" min="0" max="100" value="45" id="humidSlider" oninput="updateHumid()">
+          <span class="val" id="humidVal">45%</span>
+        </div>
+      </div>
+
+      <div class="sim-section">
+        <h3>// hub.command_all_actuators()</h3>
+        <div class="ctrl-row">
+          <button class="ctrl-btn" onclick="allLightsOn()">All Lights ON</button>
+          <button class="ctrl-btn" onclick="allLightsOff()">All Lights OFF</button>
+        </div>
+        <div class="ctrl-row">
+          <button class="ctrl-btn" onclick="lockAll()">Lock All</button>
+          <button class="ctrl-btn" onclick="emergencyMode()">🚨 Emergency</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- LOG TAB -->
+    <div class="tab-content" id="tab-log">
+      <div class="log-feed" id="logFeed"></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  IoT CLASS HIERARCHY — mirrors smart_home_iot.py exactly
+// ═══════════════════════════════════════════════════════════════
+
+class IoTDevice {
+  static _wifiSsid = 'SmartHome_Network';
+  static _wifiPassword = 'SecurePass123';
+
+  constructor(deviceId, name, location, batteryPct = 100) {
+    this.deviceId = deviceId;
+    this.name = name;
+    this.location = location;
+    this._batteryPct = batteryPct;
+    this._isOnline = false;
+    this._errorLog = [];
+    this._connectWifi();
+  }
+
+  _connectWifi() {
+    if (IoTDevice._wifiPassword) {
+      this._isOnline = true;
+      addLog(`[${this.deviceId}] Connected to '${IoTDevice._wifiSsid}'`, 'ok');
+    } else {
+      this._isOnline = false;
+      this.logError('Wi-Fi connection failed: Empty password');
+    }
+  }
+
+  reportBattery() {
+    const lvl = this._batteryPct;
+    const icon = lvl > 50 ? '🟢' : lvl > 20 ? '🟡' : '🔴';
+    const warn = lvl <= 20 ? ' LOW BATTERY' : '';
+    return { icon, pct: lvl, warn };
+  }
+
+  logError(msg) {
+    const entry = `ERROR — ${msg}`;
+    this._errorLog.push(entry);
+    addLog(`[${this.deviceId}] ${entry}`, 'err');
+  }
+
+  static updateWifiCredentials(ssid, password) {
+    IoTDevice._wifiSsid = ssid;
+    IoTDevice._wifiPassword = password;
+    addLog(`[NETWORK] Wi-Fi updated → '${ssid}'. All devices reconnecting...`, 'warn');
+  }
+
+  getStatus() { throw new Error('Abstract'); }
+}
+
+class Sensor extends IoTDevice {}
+
+class SmokeDetector extends Sensor {
+  constructor(id, location, battery = 100) {
+    super(id, `Smoke Detector (${location})`, location, battery);
+    this._smokePpm = 0; this._coPpm = 0; this._alarmActive = false;
+  }
+  readEnvironment() { return { smokePpm: this._smokePpm, coPpm: this._coPpm, alarmActive: this._alarmActive }; }
+  injectReading(smoke, co) {
+    this._smokePpm = smoke; this._coPpm = co;
+    if (smoke > 35 || co > 70) {
+      this._alarmActive = true;
+      this.logError(`ALERT! Smoke=${smoke}ppm, CO=${co}ppm — exceed safe threshold!`);
+    } else {
+      this._alarmActive = false;
+    }
+  }
+  getStatus() { return { deviceId: this.deviceId, name: this.name, location: this.location, online: this._isOnline, battery: this.reportBattery(), ...this.readEnvironment() }; }
+}
+
+class Thermometer extends Sensor {
+  constructor(id, location, battery = 100) {
+    super(id, `Thermometer (${location})`, location, battery);
+    this._temperature = 22.5;
+  }
+  readEnvironment() { return { temperature: this._temperature }; }
+  injectReading(celsius) { this._temperature = celsius; }
+  getStatus() { return { deviceId: this.deviceId, name: this.name, location: this.location, online: this._isOnline, battery: this.reportBattery(), ...this.readEnvironment() }; }
+}
+
+class HumiditySensor extends Sensor {
+  constructor(id, location, battery = 100) {
+    super(id, `Humidity Sensor (${location})`, location, battery);
+    this._humidity = 45;
+  }
+  readEnvironment() {
+    const h = this._humidity;
+    const comfort = h < 30 ? 'Too Dry' : h > 60 ? 'Too Humid' : 'Good';
+    return { humidity: h, comfort };
+  }
+  injectReading(h) { this._humidity = Math.max(0, Math.min(100, h)); }
+  getStatus() { return { deviceId: this.deviceId, name: this.name, location: this.location, online: this._isOnline, battery: this.reportBattery(), ...this.readEnvironment() }; }
+}
+
+class Actuator extends IoTDevice {}
+
+class SmartLock extends Actuator {
+  constructor(id, location, battery = 100) {
+    super(id, `Smart Lock (${location})`, location, battery);
+    this._locked = true;
+  }
+  performAction(cmd) {
+    if (cmd === 'lock') { this._locked = true; addLog(`[${this.deviceId}] Door locked`, 'ok'); }
+    else if (cmd === 'unlock') { this._locked = false; addLog(`[${this.deviceId}] Door unlocked`, 'warn'); }
+    else this.logError(`Unknown command '${cmd}'`);
+  }
+  getStatus() { return { deviceId: this.deviceId, name: this.name, location: this.location, online: this._isOnline, battery: this.reportBattery(), locked: this._locked }; }
+}
+
+class SmartBlinds extends Actuator {
+  constructor(id, location, battery = 100) {
+    super(id, `Smart Blinds (${location})`, location, battery);
+    this._openPct = 0;
+  }
+  performAction(cmd, level = 50) {
+    if (cmd === 'open') { this._openPct = 100; addLog(`[${this.deviceId}] Blinds fully opened`, 'ok'); }
+    else if (cmd === 'close') { this._openPct = 0; addLog(`[${this.deviceId}] Blinds closed`, 'ok'); }
+    else if (cmd === 'set_level') { this._openPct = Math.max(0, Math.min(100, level)); addLog(`[${this.deviceId}] Blinds → ${this._openPct}%`, 'ok'); }
+    else this.logError(`Unknown command '${cmd}'`);
+  }
+  getStatus() { return { deviceId: this.deviceId, name: this.name, location: this.location, online: this._isOnline, battery: this.reportBattery(), openPct: this._openPct }; }
+}
+
+class DimmingLight extends Actuator {
+  constructor(id, location, battery = 100) {
+    super(id, `Dimmable Light (${location})`, location, battery);
+    this._on = false; this._brightness = 100;
+  }
+  performAction(cmd, brightness = 100) {
+    if (cmd === 'turn_on') {
+      this._on = true; this._brightness = Math.max(1, Math.min(100, brightness));
+      addLog(`[${this.deviceId}] Light ON @ ${this._brightness}% brightness`, 'ok');
+    } else if (cmd === 'turn_off') {
+      this._on = false; addLog(`[${this.deviceId}] Light OFF`, 'ok');
+    } else if (cmd === 'dim') {
+      if (!this._on) { addLog(`[${this.deviceId}] Cannot dim — light is off`, 'warn'); return; }
+      this._brightness = Math.max(1, Math.min(100, brightness));
+      addLog(`[${this.deviceId}] Brightness → ${this._brightness}%`, 'ok');
+    } else this.logError(`Unknown command '${cmd}'`);
+  }
+  getStatus() { return { deviceId: this.deviceId, name: this.name, location: this.location, online: this._isOnline, battery: this.reportBattery(), on: this._on, brightness: this._brightness }; }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  HUB
+// ═══════════════════════════════════════════════════════════════
+class SmartHomeHub {
+  constructor() { this._registry = {}; }
+  register(device) { this._registry[device.deviceId] = device; }
+  get(id) { return this._registry[id]; }
+  queryAll() { return Object.values(this._registry).map(d => d.getStatus()); }
+  updateWifi(ssid, pass) {
+    IoTDevice.updateWifiCredentials(ssid, pass);
+    Object.values(this._registry).forEach(d => d._connectWifi());
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  INSTANTIATE
+// ═══════════════════════════════════════════════════════════════
+const hub = new SmartHomeHub();
+
+const smoke1  = new SmokeDetector ('SMOKE-01', 'Kitchen',       80);
+const thermo1 = new Thermometer   ('THERM-01', 'Living Room',   95);
+const humid1  = new HumiditySensor('HUMID-01', 'Bathroom',      15);
+const lock1   = new SmartLock     ('LOCK-01',  'Front Door',    70);
+const blinds1 = new SmartBlinds   ('BLIND-01', 'Living Room',   60);
+const blinds2 = new SmartBlinds   ('BLIND-02', 'Garage',        85);
+const light1  = new DimmingLight  ('LIGHT-01', 'Bedroom',      100);
+const light2  = new DimmingLight  ('LIGHT-02', 'Kitchen',      100);
+const light3  = new DimmingLight  ('LIGHT-03', 'Living Room',  100);
+
+[smoke1, thermo1, humid1, lock1, blinds1, blinds2, light1, light2, light3]
+  .forEach(d => hub.register(d));
+
+// ═══════════════════════════════════════════════════════════════
+//  UI STATE
+// ═══════════════════════════════════════════════════════════════
+let selectedDeviceId = null;
+
+const DEVICE_ROOMS = {
+  'SMOKE-01': 'kitchen', 'LIGHT-02': 'kitchen',
+  'THERM-01': 'living',  'BLIND-01': 'living', 'LIGHT-03': 'living',
+  'LIGHT-01': 'bedroom',
+  'HUMID-01': 'bathroom',
+  'LOCK-01':  'hallway',
+  'BLIND-02': 'garage',
+};
+
+// ═══════════════════════════════════════════════════════════════
+//  LOG
+// ═══════════════════════════════════════════════════════════════
+function addLog(msg, type = '') {
+  const feed = document.getElementById('logFeed');
+  const now = new Date();
+  const t = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+  const el = document.createElement('div');
+  el.className = 'log-entry';
+  el.innerHTML = `<span class="log-time">${t}</span><span class="log-msg ${type}">${msg}</span>`;
+  feed.insertBefore(el, feed.firstChild);
+  if (feed.children.length > 80) feed.removeChild(feed.lastChild);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  RENDER
+// ═══════════════════════════════════════════════════════════════
+function render() {
+  renderDeviceList();
+  renderFloorPlan();
+  renderStats();
+  if (selectedDeviceId) renderDrawer(selectedDeviceId);
+}
+
+function renderFloorPlan() {
+  const statuses = hub.queryAll();
+  let alarmActive = false;
+
+  statuses.forEach(s => {
+    const icon = document.getElementById(`fi-${s.deviceId}`);
+    if (!icon) return;
+
+    icon.className = 'd-icon';
+
+    if (s.on !== undefined) {
+      if (s.on) {
+        icon.classList.add('active-light');
+        // light the room
+        const roomKey = DEVICE_ROOMS[s.deviceId];
+        const room = document.getElementById(`room-${roomKey}`);
+        if (room) room.classList.add('lit');
+      } else {
+        // check if any other light in same room is on
+        const roomKey = DEVICE_ROOMS[s.deviceId];
+        const roomLit = statuses.some(x => x.on && DEVICE_ROOMS[x.deviceId] === roomKey);
+        const room = document.getElementById(`room-${roomKey}`);
+        if (room && !roomLit) room.classList.remove('lit');
+      }
+    }
+
+    if (s.locked !== undefined) {
+      icon.classList.add(s.locked ? 'active-lock' : 'unlocked');
+      icon.textContent = s.locked ? '🔒' : '🔓';
+      const tip = icon.querySelector('.d-tooltip');
+      if (tip) tip.textContent = s.locked ? 'Smart Lock (LOCKED)' : 'Smart Lock (UNLOCKED)';
+    }
+
+    if (s.alarmActive) {
+      icon.classList.add('alarm-icon');
+      alarmActive = true;
+      document.getElementById('room-kitchen').classList.add('alarm');
+    } else if (s.smokePpm !== undefined) {
+      document.getElementById('room-kitchen').classList.remove('alarm');
+    }
+
+    if (s.temperature !== undefined) {
+      const sv = document.getElementById(`sv-THERM-01`);
+      if (sv) sv.textContent = `${s.temperature.toFixed(1)}°C`;
+    }
+
+    if (s.humidity !== undefined) {
+      const sv = document.getElementById(`sv-HUMID-01`);
+      if (sv) sv.textContent = `${Math.round(s.humidity)}%`;
+      if (s.humidity > 60) icon.classList.add('alarm-icon');
+      else icon.classList.add('warn');
+    }
+
+    if (s.openPct !== undefined) {
+      const svId = s.deviceId === 'BLIND-01' ? 'sv-BLIND-01' : 'sv-BLIND-02';
+      const sv = document.getElementById(svId);
+      if (sv) sv.textContent = `${s.openPct}%`;
+    }
+  });
+
+  document.getElementById('alarmBanner').classList.toggle('active', alarmActive);
+  document.getElementById('statAlerts').textContent = alarmActive ? '1' : '0';
+  document.getElementById('statAlerts').className = `s-val ${alarmActive ? 'red' : 'green'}`;
+}
+
+function renderStats() {
+  const statuses = hub.queryAll();
+  const lightsOn = statuses.filter(s => s.on === true).length;
+  const temp = statuses.find(s => s.temperature !== undefined);
+  document.getElementById('statLights').textContent = lightsOn;
+  if (temp) document.getElementById('statTemp').textContent = `${temp.temperature.toFixed(1)}°C`;
+}
+
+function renderDeviceList() {
+  const list = document.getElementById('deviceList');
+  list.innerHTML = '';
+  hub.queryAll().forEach(s => {
+    const card = document.createElement('div');
+    card.className = 'dev-card';
+    card.onclick = () => selectDevice(s.deviceId);
+    if (s.deviceId === selectedDeviceId) card.style.background = 'rgba(79,142,247,0.05)';
+
+    const b = s.battery;
+    const battColor = b.pct > 50 ? '#3ecf8e' : b.pct > 20 ? '#f5a623' : '#f05252';
+
+    let pillText = 'ONLINE', pillClass = '';
+    if (s.alarmActive) { pillText = 'ALARM'; pillClass = 'alarm'; }
+    else if (s.on === true)  { pillText = 'ON'; pillClass = ''; }
+    else if (s.on === false) { pillText = 'OFF'; pillClass = 'off'; }
+    else if (s.locked === true)  { pillText = 'LOCKED'; pillClass = 'locked'; }
+    else if (s.locked === false) { pillText = 'OPEN'; pillClass = ''; }
+
+    const emoji = getEmoji(s.deviceId);
+
+    card.innerHTML = `
+      <div class="dev-card-icon">${emoji}</div>
+      <div class="dev-card-body">
+        <div class="dev-card-name">${s.name}</div>
+        <div class="dev-card-loc">${s.location}</div>
+      </div>
+      <div class="dev-card-right">
+        <span class="status-pill ${pillClass}">${pillText}</span>
+        <div class="batt-bar"><div class="batt-fill" style="width:${b.pct}%;background:${battColor}"></div></div>
+      </div>`;
+    list.appendChild(card);
+  });
+}
+
+function getEmoji(id) {
+  if (id.startsWith('SMOKE')) return '🔥';
+  if (id.startsWith('THERM')) return '🌡️';
+  if (id.startsWith('HUMID')) return '💧';
+  if (id.startsWith('LOCK'))  return '🔒';
+  if (id.startsWith('BLIND') && id.endsWith('02')) return '🚪';
+  if (id.startsWith('BLIND')) return '🪟';
+  if (id.startsWith('LIGHT')) return '💡';
+  return '📡';
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  CONTROL DRAWER
+// ═══════════════════════════════════════════════════════════════
+function selectDevice(id) {
+  selectedDeviceId = id;
+  const drawer = document.getElementById('controlDrawer');
+  drawer.classList.add('open');
+  switchTab('devices');
+  renderDrawer(id);
+  renderDeviceList();
+}
+
+function renderDrawer(id) {
+  const device = hub.get(id);
+  if (!device) return;
+  const s = device.getStatus();
+  const title = document.getElementById('drawerTitle');
+  const controls = document.getElementById('drawerControls');
+  title.textContent = `// ${id} — ${s.location}`;
+
+  if (device instanceof DimmingLight) {
+    controls.innerHTML = `
+      <div class="ctrl-row">
+        <button class="ctrl-btn" onclick="cmd('${id}','turn_on',100)">Turn ON</button>
+        <button class="ctrl-btn danger" onclick="cmd('${id}','turn_off')">Turn OFF</button>
+      </div>
+      <div class="ctrl-label">Brightness: <span id="brVal">${s.brightness}%</span></div>
+      <input type="range" class="ctrl-range" min="1" max="100" value="${s.brightness}"
+        oninput="document.getElementById('brVal').textContent=this.value+'%'; cmd('${id}','dim',+this.value)">`;
+  } else if (device instanceof SmartLock) {
+    controls.innerHTML = `
+      <div class="ctrl-row">
+        <button class="ctrl-btn" onclick="cmd('${id}','lock')">🔒 Lock</button>
+        <button class="ctrl-btn danger" onclick="cmd('${id}','unlock')">🔓 Unlock</button>
+      </div>
+      <div class="ctrl-label">Current: <b>${s.locked ? 'LOCKED' : 'UNLOCKED'}</b></div>`;
+  } else if (device instanceof SmartBlinds) {
+    controls.innerHTML = `
+      <div class="ctrl-row">
+        <button class="ctrl-btn" onclick="cmd('${id}','open')">Open ↑</button>
+        <button class="ctrl-btn" onclick="cmd('${id}','close')">Close ↓</button>
+      </div>
+      <div class="ctrl-label">Level: <span id="blVal">${s.openPct}%</span></div>
+      <input type="range" class="ctrl-range" min="0" max="100" value="${s.openPct}"
+        oninput="document.getElementById('blVal').textContent=this.value+'%'; cmd('${id}','set_level',+this.value)">`;
+  } else if (device instanceof SmokeDetector) {
+    controls.innerHTML = `
+      <div class="ctrl-label">Smoke: ${s.smokePpm} ppm | CO: ${s.coPpm} ppm</div>
+      <div class="ctrl-label">Status: <b style="color:${s.alarmActive?'var(--red)':'var(--green)'}">${s.alarmActive?'ALARM':'Safe'}</b></div>
+      <div class="ctrl-row" style="margin-top:8px">
+        <button class="ctrl-btn danger" onclick="simulateAlarm()">Test Alarm</button>
+        <button class="ctrl-btn" onclick="clearAlarm()">Clear</button>
+      </div>`;
+  } else if (device instanceof Thermometer) {
+    controls.innerHTML = `
+      <div class="ctrl-label">Temperature: <b>${s.temperature.toFixed(1)}°C</b></div>
+      <input type="range" class="ctrl-range" min="-10" max="45" step="0.5" value="${s.temperature}"
+        oninput="document.getElementById('tempSlider').value=this.value; updateTemp(this.value)">`;
+  } else if (device instanceof HumiditySensor) {
+    controls.innerHTML = `
+      <div class="ctrl-label">Humidity: <b>${Math.round(s.humidity)}%</b> — ${s.comfort}</div>
+      <input type="range" class="ctrl-range" min="0" max="100" value="${s.humidity}"
+        oninput="document.getElementById('humidSlider').value=this.value; updateHumid(this.value)">`;
+  }
+}
+
+function cmd(id, action, val) {
+  const device = hub.get(id);
+  if (!device) return;
+  if (device instanceof DimmingLight) device.performAction(action, val || 100);
+  else if (device instanceof SmartLock) device.performAction(action);
+  else if (device instanceof SmartBlinds) device.performAction(action, val || 50);
+  render();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  SIMULATE CONTROLS
+// ═══════════════════════════════════════════════════════════════
+function updateSmoke(smoke, co) {
+  const s = smoke !== undefined ? smoke : +document.getElementById('smokeSlider').value;
+  const c = co    !== undefined ? co    : +document.getElementById('coSlider').value;
+  document.getElementById('smokeSlider').value = s;
+  document.getElementById('coSlider').value = c;
+  const sv = document.getElementById('smokeVal');
+  const cv = document.getElementById('coVal');
+  sv.textContent = s; sv.className = `val ${s > 35 ? 'danger' : 'ok'}`;
+  cv.textContent = c; cv.className = `val ${c > 70 ? 'danger' : 'ok'}`;
+  smoke1.injectReading(s, c);
+  render();
+}
+
+function updateTemp(v) {
+  const val = v !== undefined ? +v : +document.getElementById('tempSlider').value;
+  document.getElementById('tempSlider').value = val;
+  document.getElementById('tempVal').textContent = val.toFixed(1) + '°C';
+  thermo1.injectReading(val);
+  render();
+}
+
+function updateHumid(v) {
+  const val = v !== undefined ? +v : +document.getElementById('humidSlider').value;
+  document.getElementById('humidSlider').value = val;
+  document.getElementById('humidVal').textContent = Math.round(val) + '%';
+  humid1.injectReading(val);
+  render();
+}
+
+function simulateAlarm() { updateSmoke(50, 90); }
+function clearAlarm()    { updateSmoke(5, 5);  }
+
+function allLightsOn()  { [light1, light2, light3].forEach(l => l.performAction('turn_on', 100)); render(); }
+function allLightsOff() { [light1, light2, light3].forEach(l => l.performAction('turn_off'));      render(); }
+function lockAll()      { [lock1].forEach(l => l.performAction('lock')); render(); }
+
+function emergencyMode() {
+  addLog('[HUB] EMERGENCY MODE ACTIVATED', 'err');
+  lock1.performAction('lock');
+  [light1, light2, light3].forEach(l => l.performAction('turn_on', 100));
+  render();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  WIFI MODAL
+// ═══════════════════════════════════════════════════════════════
+function openWifi()  { document.getElementById('wifiModal').classList.add('open'); }
+function closeWifi() { document.getElementById('wifiModal').classList.remove('open'); }
+function applyWifi() {
+  const ssid = document.getElementById('ssidInput').value.trim();
+  const pass = document.getElementById('passInput').value.trim();
+  if (!ssid || !pass) return;
+  hub.updateWifi(ssid, pass);
+  document.getElementById('wifiBadge').textContent = `⬤ ${ssid}`;
+  closeWifi();
+  render();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  TABS
+// ═══════════════════════════════════════════════════════════════
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((t, i) => {
+    const names = ['devices', 'simulate', 'log'];
+    t.classList.toggle('active', names[i] === name);
+  });
+  document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+  document.getElementById(`tab-${name}`).classList.add('active');
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  CLOCK
+// ═══════════════════════════════════════════════════════════════
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clockEl').textContent =
+    now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ═══════════════════════════════════════════════════════════════
+//  BOOT
+// ═══════════════════════════════════════════════════════════════
+addLog('[HUB] SmartHome Hub initialized', 'ok');
+addLog('[HUB] 9 devices registered', 'ok');
+render();
+</script>
+</body>
+</html>
